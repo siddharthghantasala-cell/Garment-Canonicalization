@@ -70,7 +70,7 @@ def load_rgb(path: str | Path, max_side: int = 1024) -> np.ndarray:
 # --------------------------------------------------------------------------------------
 # Ground-truth preprocessing
 # --------------------------------------------------------------------------------------
-def segment_flat_photo(img: np.ndarray, border: float = 0.04) -> np.ndarray:
+def segment_flat_photo(img: np.ndarray, border: float = 0.04, remove_shadows: bool = True) -> np.ndarray:
     """Garment mask (float32 in {0, 1}) for a garment lying on a plain background.
 
     Steps:
@@ -88,6 +88,12 @@ def segment_flat_photo(img: np.ndarray, border: float = 0.04) -> np.ndarray:
          floor can split a garment into several pieces), fill enclosed holes (white parts
          inside the garment). (GrabCut edge refinement was tried and made edges worse:
          it pulled floor into the sleeve notches.)
+      5. Shadows (remove_shadows): a shadow is the background, only darker: same hue
+         (a, b close to the background model), lightness down by at most ~60%. Such
+         pixels are dropped before the clean-up, so the strip of shadow a sleeve casts
+         next to the body is not counted as garment. A garment darker than the background
+         with nearly the same hue (grey on grey) would be cut too: shoot dark garments
+         on a light or differently coloured background.
     """
     h, w = img.shape[:2]
     lab = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32), (0, 0), 1.5)
@@ -111,6 +117,13 @@ def segment_flat_photo(img: np.ndarray, border: float = 0.04) -> np.ndarray:
         thr = max(med + 6 * spread, 12.0)
         is_bg = dist < thr
     m = (dist >= thr).astype(np.uint8)
+    if remove_shadows:
+        d = lab - basis @ coef                                           # pixel minus background
+        bg_l = np.maximum((basis @ coef)[..., 0], 1.0)
+        darker = -d[..., 0]                                              # lightness drop (> 0 = darker)
+        hue_shift = np.linalg.norm(d[..., 1:], axis=-1)
+        shadow = (darker > 0) & (darker < 0.6 * bg_l) & (hue_shift < np.maximum(6.0, 0.25 * darker))
+        m[shadow] = 0
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))     # drop speckle noise
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))    # 1-2 px gaps only: a big
     # kernel would also fill the narrow notches where sleeves meet the body
