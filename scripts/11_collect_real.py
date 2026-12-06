@@ -8,7 +8,8 @@ Expected input (folder names are case-insensitive; "Straight" = the flat ground-
       Full Design/  Straight/  Folded/  Crumpled/  Hanging/
 
 Inside the four state folders of one category, the SAME top must have the SAME file name
-(e.g. Plain/Straight/03.jpg, Plain/Folded/03.jpg, Plain/Crumpled/03.jpg, Plain/Hanging/03.jpg).
+(e.g. Plain/Straight/03.jpg, Plain/Folded/03.jpg, ...). The category and state words are ignored,
+so Logo/Straight/logostraight3.jpg and Logo/Crumpled/logocrumpled3.jpg also match.
 Any image type Pillow can open works (.jpg, .png, .heic); everything is re-saved as JPEG.
 
 Output:
@@ -47,6 +48,14 @@ src, dst = Path(a.src), Path(a.dst)
 dst.mkdir(parents=True, exist_ok=True)
 
 slug = lambda s: re.sub(r"[^a-z0-9]+", "", s.lower())        # "Full Design" -> "fulldesign", "IMG 03" -> "img03"
+def short_name(cat, stem):
+    """'logocrumpled3' / 'logostraight3' / '03' -> '3' / '3' / '03': drop the category and state words."""
+    k = stem.replace(cat, "", 1)
+    for w in STATE:
+        k = k.replace(w, "", 1)
+    return k or stem
+
+
 found = defaultdict(dict)                                     # (category, name) -> {state: path}
 for cat_dir in sorted(p for p in src.iterdir() if p.is_dir()):
     for st_dir in sorted(p for p in cat_dir.iterdir() if p.is_dir()):
@@ -56,7 +65,7 @@ for cat_dir in sorted(p for p in src.iterdir() if p.is_dir()):
             continue
         for f in sorted(st_dir.iterdir()):
             if f.suffix.lower() in IMG:
-                found[(slug(cat_dir.name), slug(f.stem))][state] = f
+                found[(slug(cat_dir.name), short_name(slug(cat_dir.name), slug(f.stem)))][state] = f
 
 rows, missing_flat, n = [], [], 0
 for (cat, name), states in sorted(found.items()):

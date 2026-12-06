@@ -70,7 +70,73 @@ def load_rgb(path: str | Path, max_side: int = 1024) -> np.ndarray:
 # --------------------------------------------------------------------------------------
 # Ground-truth preprocessing
 # --------------------------------------------------------------------------------------
-def segment_flat_photo(img: np.ndarray, border: float = 0.04, remove_shadows: bool = True) -> np.ndarray:
+_SAM = None          # (processor, model, device), loaded on first use
+_SAM_FAILED = False
+
+
+def segment_flat_photo(img: np.ndarray, border: float = 0.04, method: str = "auto",
+                       remove_shadows: bool = False) -> np.ndarray:
+    """Garment mask (float32 in {0, 1}) for a garment lying on a plain background.
+
+    method="auto" (default): Segment Anything (SAM, via `transformers`, downloaded on first use)
+    with a box prompt covering the photo; falls back to the colour method below when SAM is
+    unavailable or returns no plausible garment mask. method="sam" / "color" forces one of them.
+    SAM is used because the colour method fails on garments close to the background colour
+    (grey on grey) and on plaids/prints whose light squares match the background.
+    """
+    if method in ("auto", "sam"):
+        m = _segment_sam(img, border)
+        if m is not None:
+            return m
+        if method == "sam":
+            raise RuntimeError("SAM segmentation unavailable or found no garment")
+    return _segment_by_color(img, border, remove_shadows)
+
+
+def _segment_sam(img: np.ndarray, border: float) -> np.ndarray | None:
+    """SAM with one box prompt (the whole photo minus a 2% margin). Of SAM's 3 candidate masks,
+    keep the best-scored one that looks like a garment: 5-95% of the photo and touching the
+    photo's border strip only a little (the sheet touches it everywhere, the garment should not)."""
+    global _SAM, _SAM_FAILED
+    if _SAM_FAILED:
+        return None
+    try:
+        import torch
+        from transformers import SamModel, SamProcessor
+        if _SAM is None:
+            dev = "cuda" if torch.cuda.is_available() else "cpu"
+            name = "facebook/sam-vit-base"
+            _SAM = (SamProcessor.from_pretrained(name), SamModel.from_pretrained(name).to(dev).eval(), dev)
+        proc, model, dev = _SAM
+        h, w = img.shape[:2]
+        box = [[[0.02 * w, 0.02 * h, 0.98 * w, 0.98 * h]]]
+        inputs = proc(Image.fromarray(img), input_boxes=box, return_tensors="pt").to(dev)
+        with torch.no_grad():
+            out = model(**inputs)
+        cands = proc.image_processor.post_process_masks(
+            out.pred_masks.cpu(), inputs["original_sizes"].cpu(), inputs["reshaped_input_sizes"].cpu())[0][0]
+        scores = out.iou_scores[0, 0].float().cpu().numpy()
+    except Exception as e:                                       # no transformers / no download / API change
+        print(f"[segment] SAM unavailable ({type(e).__name__}: {e}); using the colour method")
+        _SAM_FAILED = True
+        return None
+    b = max(2, int(border * min(h, w)))
+    strip = np.zeros((h, w), bool)
+    strip[:b] = strip[-b:] = True
+    strip[:, :b] = strip[:, -b:] = True
+    best, best_s = None, -1.0
+    for k in range(cands.shape[0]):
+        m = cands[k].numpy().astype(np.uint8)
+        if not (0.05 < m.mean() < 0.95) or m[strip].mean() > 0.10:
+            continue
+        if scores[k] > best_s:
+            best, best_s = m, float(scores[k])
+    if best is None:
+        return None
+    return _fill_holes(_significant_components(best)).astype(np.float32)
+
+
+def _segment_by_color(img: np.ndarray, border: float = 0.04, remove_shadows: bool = False) -> np.ndarray:
     """Garment mask (float32 in {0, 1}) for a garment lying on a plain background.
 
     Steps:
@@ -127,7 +193,12 @@ def segment_flat_photo(img: np.ndarray, border: float = 0.04, remove_shadows: bo
     m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))     # drop speckle noise
     m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8))    # 1-2 px gaps only: a big
     # kernel would also fill the narrow notches where sleeves meet the body
-    m = _fill_holes(_significant_components(m))
+    small = _fill_holes(_significant_components(m))
+    # A plaid or print whose light parts match the background comes out as fragments. Close the
+    # gaps with a larger kernel; use that only when it changes a lot (= the mask was fragmented).
+    k = max(3, int(0.02 * min(m.shape)) | 1)
+    big = _fill_holes(_significant_components(cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((k, k), np.uint8))))
+    m = big if big.sum() > 1.25 * max(small.sum(), 1) else small
     return m.astype(np.float32)
 
 
