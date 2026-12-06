@@ -17,6 +17,7 @@ gpu = [
   "huggingface_hub", "peft>=0.12", "bitsandbytes", "lpips", "piq", "torchmetrics[image]", "torch-fidelity",
 ]
 dev = ["pytest"]
+demo = ["gradio>=4.40"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
