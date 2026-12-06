@@ -84,13 +84,60 @@ def segment_flat_photo(img: np.ndarray, border: float = 0.04, method: str = "aut
     SAM is used because the colour method fails on garments close to the background colour
     (grey on grey) and on plaids/prints whose light squares match the background.
     """
+    m = None
     if method in ("auto", "sam"):
         m = _segment_sam(img, border)
-        if m is not None:
-            return m
-        if method == "sam":
+        if m is None and method == "sam":
             raise RuntimeError("SAM segmentation unavailable or found no garment")
-    return _segment_by_color(img, border, remove_shadows)
+    if m is None:
+        m = _segment_by_color(img, border, remove_shadows)
+    return _trim_background_leak(img, m, border)
+
+
+def _trim_background_leak(img: np.ndarray, m: np.ndarray, border: float = 0.04,
+                          min_contrast: float = 30.0) -> np.ndarray:
+    """Remove background that a mask swallowed along the garment's edge (seen once: a cream
+    shirt on a dark sheet whose SAM mask spilled into the sheet beside a sleeve).
+
+    Only used when the garment clearly differs from the background (median Lab distance of
+    the masked pixels from the background colour >= `min_contrast`); for grey on grey this
+    step does nothing, so it cannot eat a garment that resembles the sheet.
+      1. Background colour = median Lab colour of the border strip outside the mask.
+      2. Drop masked pixels within background noise of that colour (median + 6 x robust
+         spread of the strip's distances, at most half the garment contrast).
+      3. Cut the thin fringe left behind (opening, ~1% of the photo), keep sizable regions,
+         refill enclosed holes (dark print areas inside the garment come back here).
+      4. Keep the original mask if this would remove more than 40% of it (a dark garment
+         part, not a leak).
+    """
+    mb = m > 0.5
+    h, w = mb.shape
+    lab = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_RGB2LAB).astype(np.float32), (0, 0), 1.5)
+    b = max(2, int(border * min(h, w)))
+    strip = np.zeros((h, w), bool)
+    strip[:b] = strip[-b:] = True
+    strip[:, :b] = strip[:, -b:] = True
+    bg_px = lab[strip & ~mb]
+    if len(bg_px) < 100 or mb.sum() == 0:
+        return m
+    bg = np.median(bg_px, axis=0)
+    dist = np.linalg.norm(lab - bg, axis=-1)
+    contrast = float(np.median(dist[mb]))
+    if contrast < min_contrast:
+        return m
+    ref = dist[strip & ~mb]
+    med = np.median(ref)
+    thr = min(max(med + 6 * 1.4826 * np.median(np.abs(ref - med)), 12.0), 0.5 * contrast)
+    t = (mb & (dist >= thr)).astype(np.uint8)
+    k = max(3, int(0.01 * min(h, w)) | 1)
+    t = cv2.morphologyEx(t, cv2.MORPH_OPEN, np.ones((k, k), np.uint8))
+    t = _fill_holes(_significant_components(t)).astype(bool) & mb
+    removed = 1 - t.sum() / mb.sum()
+    if removed > 0.40:
+        return m
+    if removed > 0.02:
+        print(f"[segment] trimmed {removed:.0%} of the mask that matched the background")
+    return t.astype(np.float32)
 
 
 def _segment_sam(img: np.ndarray, border: float) -> np.ndarray | None:
