@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from garmentcanon.data.real_photos import index_real_photos, load_rgb, prepare_flat_gt
+from garmentcanon.data.real_photos import cutout_method, index_real_photos, load_rgb, prepare_flat_gt
 from garmentcanon.utils.common import image_grid
 
 ap = argparse.ArgumentParser()
@@ -28,7 +28,9 @@ a = ap.parse_args()
 rows, warnings = [], []
 for gid, states in index_real_photos(a.real).items():
     photo = load_rgb(states["flat"])
-    gt, mask = prepare_flat_gt(photo)
+    gt, mask = prepare_flat_gt(photo, gid)
+    if cutout_method(gid) != "auto":
+        print(f"{gid}: {cutout_method(gid)} cutout (GC_COLOR_CUTOUT)")
     frac = float((mask > 0.5).mean())
     edge = bool(np.concatenate([mask[0], mask[-1], mask[:, 0], mask[:, -1]]).max() > 0.5)
     if not 0.05 < frac < 0.85 or edge:
@@ -37,6 +39,9 @@ for gid, states in index_real_photos(a.real).items():
     outlined = photo.copy()
     contours, _ = cv2.findContours((mask > 0.5).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
     cv2.drawContours(outlined, contours, -1, (255, 0, 0), max(2, photo.shape[0] // 200))
+    fs = photo.shape[0] / 300                                     # garment id in the corner
+    cv2.putText(outlined, gid, (10, int(40 * fs)), cv2.FONT_HERSHEY_SIMPLEX, fs, (0, 0, 0), int(6 * fs) + 2)
+    cv2.putText(outlined, gid, (10, int(40 * fs)), cv2.FONT_HERSHEY_SIMPLEX, fs, (255, 255, 0), int(2 * fs) + 1)
     rows.append([Image.fromarray(outlined), Image.fromarray(gt)])
     if a.save_gt:
         Path(a.save_gt).mkdir(parents=True, exist_ok=True)

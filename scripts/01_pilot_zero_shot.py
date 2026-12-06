@@ -80,7 +80,7 @@ def run_one(source, state, key, inp: Image.Image, gt: Image.Image, vis=None, gar
 
 if a.real:
     for gid, states in index_real_photos(a.real).items():
-        gt = Image.fromarray(prepare_flat_gt(load_rgb(states["flat"]))[0])
+        gt = Image.fromarray(prepare_flat_gt(load_rgb(states["flat"]), gid)[0])
         for st in STATES:
             if st in states:
                 run_one("real", st, gid, Image.fromarray(load_rgb(states[st])), gt, reframe=True)

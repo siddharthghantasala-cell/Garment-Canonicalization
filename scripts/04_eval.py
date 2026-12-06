@@ -106,7 +106,7 @@ if a.mode == "canon":
     if a.real:
         by_state, real_rows = defaultdict(list), []
         for gid, s in index_real_photos(a.real).items():
-            gt = to_t(Image.fromarray(prepare_flat_gt(load_rgb(s["flat"]))[0]))[None]
+            gt = to_t(Image.fromarray(prepare_flat_gt(load_rgb(s["flat"]), gid)[0]))[None]
             for st in STATES:
                 if st in s:
                     pred_img = model([Image.fromarray(load_rgb(s[st]))], steps=a.steps, guidance=a.guidance,
