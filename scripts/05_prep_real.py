@@ -30,7 +30,7 @@ for gid, states in index_real_photos(a.real).items():
     photo = load_rgb(states["flat"])
     gt, mask = prepare_flat_gt(photo, gid)
     if cutout_method(gid) != "auto":
-        print(f"{gid}: {cutout_method(gid)} cutout (GC_COLOR_CUTOUT)")
+        print(f"{gid}: {cutout_method(gid)} cutout")
     frac = float((mask > 0.5).mean())
     edge = bool(np.concatenate([mask[0], mask[-1], mask[:, 0], mask[:, -1]]).max() > 0.5)
     if not 0.05 < frac < 0.85 or edge:
