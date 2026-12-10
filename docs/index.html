@@ -162,13 +162,14 @@
 <figure><img src="assets/leak_illustration.jpg" alt="leak illustration"><figcaption>Fig. 6. Illustration in pixel space (the real leak is in the latent). At <i>t</i> = 950 the image looks like pure noise, but blurring it reveals the garment's silhouette under Gaussian noise. Under pyramid noise the silhouette disappears.</figcaption></figure>
 </div>
 <p><b>The test that confirmed it (the "donor test").</b> We built the noisy input from <i>another</i> garment's target (a "donor") and kept the right garment's photo as the condition. The plainly fine-tuned model then reproduced the <b>donor's</b> shape: at <i>t</i> = 800 its error against the donor was 0.196 and against the right garment 0.686, where zero-shot gave 0.460 and 0.653. Started from pure noise, as in real sampling, it was far worse than zero-shot (0.661 vs 0.423 at <i>t</i> = 950). In short, it had learned a shortcut that only exists during training.</p>
-<figure><img src="assets/donor_test_old.jpg" alt="donor test grid" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 7. Donor test for the plainly fine-tuned model. Columns: input; sampled from pure noise; sampled from the right target's noisy latent; sampled from a donor's noisy latent; the donor; the right target.</figcaption></figure>
+<figure><img src="assets/donor_test_old.jpg" alt="donor test grid" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 7. Donor test for the plainly fine-tuned model. Columns: input; sampled from pure noise (as in real use); sampled from the right target's noisy latent; sampled from a donor's noisy latent; the donor; the right target. From pure noise the shapes break apart (rows 1, 3, 6). From the donor's latent the output takes the donor's shape: row 2 gets the donor's long sleeves, row 6 loses its own sleeves.</figcaption></figure>
 
 <h3 id="fix">4.3 Fix: pyramid noise + frozen adapter</h3>
 <ul>
   <li><b>Pyramid (multi-resolution) noise</b> [13]: training noise = Gaussian noise + upsampled coarse noise at 1/2, 1/4, 1/8 and 1/16 resolution (weights 0.8, 0.64, 0.51, 0.41), rescaled to unit variance. Its strong low-frequency part hides exactly the coarse silhouette (Fig. 6, right), so the model must take the shape from the condition.</li>
   <li><b>Frozen adapter</b>: only the U-Net LoRA trains, so the pretrained condition pathway cannot drift (in the failed run it had drifted by up to 21%).</li>
 </ul>
+<figure><img src="assets/donor_test_fixed.jpg" alt="donor test after the fix" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 7b. The same donor test after the fix (pyramid noise + frozen adapter). Starting from pure noise now gives whole garments, and starting from a donor's latent gives the same garment as starting from noise in every row: the donor no longer leaks in. The right target's latent still helps a little (row 1 gets long sleeves only from it), as it does for zero-shot.</figcaption></figure>
 <p>After the fix, the donor test is back at zero-shot behaviour: condition use 1.83 vs zero-shot 1.82, and the pure-noise error 0.409 is <i>lower</i> than zero-shot's 0.423. The fixed model beats zero-shot at step 500 (Fig. 5).</p>
 <div class="note">The principled fix would be a schedule that really ends in pure noise ("zero terminal SNR" with v-prediction [8]). That needs retraining with a different prediction target, so we used pyramid noise as a cheap fix that our tests showed is enough.</div>
 
@@ -181,6 +182,7 @@
 </ol>
 <p>We therefore stop at step 500. Since quality peaks after only 2,000 training pairs (6% of the data), more data would not help this recipe.</p>
 <figure><img src="assets/overshoot.png" alt="overshoot"><figcaption>Fig. 8. LPIPS change vs zero-shot at full and half LoRA strength (20 images; consistent with overshoot, not a large-sample proof).</figcaption></figure>
+<figure><img src="assets/late_drift_grid.jpg" alt="overshoot samples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 8b. Samples from the overshoot test (test images 100–107): input, each model and LoRA scale, true garment.</figcaption></figure>
 
 <h2 id="results">5. Results</h2>
 <p>All comparisons are <b>paired</b>: zero-shot TryOffDiff and our step-500 model score the same images with the same seed, and we analyse the per-image difference. We report the mean difference, its 95% bootstrap confidence interval (10,000 resamples), and the number of images on which our model is better. Synthetic test images 0–119 were used for development decisions and are excluded.</p>
@@ -204,6 +206,7 @@
 <figure><img src="assets/compare4_synthetic.jpg" alt="qualitative synthetic" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 11. Input | true garment | zero-shot | ours (the first 3 folded and first 3 crumpled test garments, by position). Ours fixes sleeve length (row 1), keeps a V-neck and a pattern (row 2) and recovers a lace panel (row 6). Both models fail on the lace-hem top (row 3) and output a plain tee.</figcaption></figure>
 
 <h3 id="res-tryon">5.2 Does it help virtual try-on?</h3>
+<div class="warn"><b>Correction (Dec 9).</b> While building this page we found that CatVTON's safety filter had replaced some try-ons with a white "NSFW" placeholder image (false positives on ordinary clothing photos). Our scoring dropped only all-black placeholders, so the white ones were scored as if they were try-ons. This mostly affects the <i>raw</i> condition and inflates the raw → canonicalized gains below. The scorer now detects both kinds (<code>scripts/14_rescore_tryon.py</code>), and the numbers in this section will be updated with the placeholder pairs removed. The canonicalization results (5.1, 5.3) do not use CatVTON and are unaffected.</div>
 <p>For 50 VITON-HD test people we ran CatVTON four times each: with the true catalog image (upper bound), with the crumpled photo (<i>raw</i>, lower bound), with zero-shot's output and with ours (20 CatVTON steps each). <b>Gap closed</b> = (raw − model) / (raw − true), i.e. the share of the quality lost to crumpling that canonicalization wins back.</p>
 <table>
 <tr><th>try-on with…</th><th>LPIPS ↓</th><th>DISTS ↓</th><th>SSIM ↑</th><th>in-mask LPIPS ↓</th><th>in-mask L1 ↓</th></tr>
@@ -216,12 +219,12 @@
   <li><b>Ours vs zero-shot at the try-on level</b>: same direction (LPIPS −0.010 [−0.035, +0.011]) but <b>not significant with 50 pairs</b>. Detecting a difference this small downstream would take about 1,000 pairs.</li>
 </ul>
 <figure><img src="assets/tryon_gap_closed.png" alt="gap closed"><figcaption>Fig. 12. Share of the try-on quality gap closed (1 = as good as using the true catalog image).</figcaption></figure>
-<figure><img src="assets/tryon_grid.jpg" alt="try-on examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 13. Try-on examples (the first test pairs, by position): person | crumpled photo | try-on with it | our catalog image | try-on with ours | true catalog image | try-on with it.</figcaption></figure>
+<figure><img src="assets/tryon_grid.jpg" alt="try-on examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 13. Try-on examples (the first test pairs without a safety-filter placeholder): person | crumpled photo | try-on with it | our catalog image | try-on with ours | true catalog image | try-on with it.</figcaption></figure>
 
 <h3 id="res-real">5.3 Real photos of our own clothes</h3>
 <p>To test the gap between synthetic and real data we photographed <b>30 of our own tops</b> (10 plain, 10 with logos, 10 with prints), each in four states: <b>flat</b> (laid out, shot from above: the ground truth), <b>crumpled</b>, <b>folded</b> and <b>hanging</b>. That gives 120 photos and 90 test inputs.</p>
 <p><b>Ground truth.</b> A phone photo has a background and arbitrary framing, while the model outputs a centred garment on white. We therefore cut the garment out of the flat photo with <b>Segment Anything (SAM)</b> [7] (box prompt) and placed it on white at a fixed scale. Model outputs are re-framed by the same rule, so both sides of every comparison are framed identically.</p>
-<figure><img src="assets/real_grid.jpg" alt="real photo examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 14. Real photos: the first 3 tops of each category by position, with states cycling crumpled / folded / hanging. Columns: real photo | ground truth | zero-shot | ours.</figcaption></figure>
+<figure><img src="assets/real_grid.jpg" alt="real photo examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 14. Real photos: the first 3 tops of each category by position, with states cycling crumpled / folded / hanging. Columns: real photo | ground truth | zero-shot | ours. Colours differ between a top's photos because the phone's automatic white balance changed between shots (row 3: the same shirt looks green when hanging and blue-grey when flat); this is a limitation of our real set.</figcaption></figure>
 <table>
 <tr><th>subset (n)</th><th>SSIM ↑ diff [95% CI]</th><th>LPIPS ↓ diff [95% CI]</th><th>DISTS ↓ diff [95% CI]</th></tr>
 <tr><td><b>all (90)</b></td><td class="good">+0.0187 [+0.0107, +0.0282]</td><td class="good">−0.0122 [−0.0224, −0.0039]</td><td class="good">−0.0053 [−0.0104, −0.0006]</td></tr>
@@ -263,7 +266,7 @@ python scripts/12_demo.py --ckpt runs/pyr_frozen_lr5e5/step_500.pt --viton VITON
 <tr><td>Quality fell again after step 500</td><td>Tested three hypotheses; overshoot confirmed by LoRA scaling. Stopped at step 500.</td></tr>
 <tr><td>Only a T4 GPU was available (Colab)</td><td>LoRA, fp16, small batches with gradient accumulation; 20 CatVTON steps instead of 50 (2.56 s per step); 1,000-image and 50-pair evaluations instead of the full sets.</td></tr>
 <tr><td>CatVTON's GitHub repository became private</td><td>Used the authors' Hugging Face Space copy of the code (same model files).</td></tr>
-<tr><td>CatVTON's safety filter occasionally returns black images</td><td>Pairs with a black image in any condition are dropped from scoring, for every model alike.</td></tr>
+<tr><td>CatVTON's safety filter replaces some try-ons with a placeholder, either a black image or (found late) a white "NSFW" image</td><td>Pairs with a placeholder in any condition are dropped from scoring, for every model alike. White placeholders were initially missed, so the try-on study was re-scored (Section 5.2).</td></tr>
 <tr><td>Real ground truth: colour-based cutout failed on grey-on-grey shirts and plaids</td><td>Switched to SAM, keeping the colour method as a fallback.</td></tr>
 <tr><td>One top's SAM mask spilled into a dark sheet</td><td>A "remove sheet-coloured pixels" step fixed it but cut holes in striped and printed shirts when applied to all tops, so it is applied to that one top only (<code>GC_TRIM_CUTOUT</code>).</td></tr>
 <tr><td>Google Drive renamed re-uploaded photos <code>name (1).jpg</code>, so tops were silently skipped</td><td>Found through the collection script's counts; renamed the files.</td></tr>

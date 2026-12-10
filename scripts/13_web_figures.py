@@ -221,12 +221,14 @@ if a.outputs:
         V = Path(a.viton) / "test"
         tag = "pyr_frozen_lr5e5-step_500"
         rows = []
-        for f in sorted((R / "raw_inputs").glob("*.jpg"))[:5]:
+        for f in sorted((R / "raw_inputs").glob("*.jpg"))[:12]:
             k = f.stem
             need = [V / "image" / f"{k}.jpg", f, R / "raw" / f"{k}.jpg", R / f"canon_{tag}" / f"{k}.jpg",
                     R / f"ours_{tag}" / f"{k}.jpg", V / "cloth" / f"{k}.jpg", R / "clean" / f"{k}.jpg"]
-            if all(p.exists() for p in need):
+            from garmentcanon.eval.tryon_eval import _is_black      # skip safety-filter placeholders
+            if all(p.exists() for p in need) and not any(_is_black(p) for p in need[2:5:2] + need[6:]):
                 rows.append([Image.open(p) for p in need])
+        rows = rows[:4]
         if rows:
             grid(rows, ["person", "crumpled photo", "try-on: raw", "ours: catalog", "try-on: ours",
                         "true catalog", "try-on: true"], cell=180, name="tryon_grid.jpg")

@@ -47,9 +47,11 @@ def _load(p: Path, size) -> torch.Tensor:
 
 
 def _is_black(p: Path) -> bool:
-    """CatVTON's built-in safety filter returns an all-black image when it (wrongly) flags a result."""
-    a = _to_t(Image.open(p).convert("RGB").resize((64, 64)))
-    return float(a.max()) < 0.1
+    """True for an image CatVTON's safety filter replaced (false positives on ordinary try-ons): either an
+    all-black image or the white "Result has been recognized as NSFW" placeholder. The placeholder is
+    ~86% pure white; no VITON-HD person photo is more than 60% pure white (checked on 400 test photos)."""
+    a = _to_t(Image.open(p).convert("RGB").resize((96, 128)))
+    return float(a.max()) < 0.1 or float((a > 0.97).all(dim=0).float().mean()) > 0.75
 
 
 def score_tryon_folder(results_dir: str | Path, gt_dir: str | Path, tag: str = "zeroshot",
