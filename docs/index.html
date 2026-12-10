@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Garment Canonicalization: casual garment photos to catalog images | CS 566</title>
+<style>
+  :root { --ink:#1f2328; --muted:#59636e; --line:#d1d9e0; --bg:#ffffff; --soft:#f6f8fa; --blue:#1f6feb; --green:#1a7f37; --red:#cf222e; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; color:var(--ink); background:var(--bg); }
+  nav { position:fixed; top:0; left:0; bottom:0; width:250px; overflow-y:auto; padding:24px 18px; background:var(--soft); border-right:1px solid var(--line); font-size:14px; }
+  nav .brand { font-weight:700; font-size:15px; margin-bottom:12px; line-height:1.3; }
+  nav a { display:block; color:var(--ink); text-decoration:none; padding:3px 6px; border-radius:6px; }
+  nav a:hover { background:#e7ecf0; }
+  nav a.sub { padding-left:20px; color:var(--muted); font-size:13px; }
+  main { margin-left:250px; max-width:980px; padding:32px 44px 80px; }
+  h1 { font-size:32px; line-height:1.2; margin:0 0 6px; }
+  h2 { font-size:24px; margin:48px 0 10px; padding-bottom:6px; border-bottom:1px solid var(--line); }
+  h3 { font-size:18px; margin:28px 0 8px; }
+  .byline { color:var(--muted); margin-bottom:18px; }
+  .links a { display:inline-block; margin:0 8px 8px 0; padding:5px 12px; border:1px solid var(--line); border-radius:20px; color:var(--ink); text-decoration:none; font-size:14px; }
+  .links a:hover { background:var(--soft); }
+  .tldr { background:#eef5ff; border:1px solid #c6dcfb; border-radius:10px; padding:14px 18px; margin:18px 0; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; margin:18px 0; }
+  .card { border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .card .big { font-size:26px; font-weight:700; color:var(--blue); }
+  .card .lbl { font-size:13px; color:var(--muted); }
+  figure { margin:18px 0; }
+  figure img, figure video { max-width:100%; border:1px solid var(--line); border-radius:6px; display:block; }
+  figcaption { font-size:14px; color:var(--muted); margin-top:6px; }
+  table { border-collapse:collapse; margin:12px 0; font-size:14px; width:100%; }
+  th, td { border:1px solid var(--line); padding:5px 8px; text-align:right; }
+  th:first-child, td:first-child { text-align:left; }
+  th { background:var(--soft); }
+  td.good { color:var(--green); font-weight:600; }
+  td.ns { color:var(--muted); }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; }
+  code { background:var(--soft); padding:1px 5px; border-radius:4px; }
+  pre { background:var(--soft); border:1px solid var(--line); border-radius:8px; padding:12px; overflow-x:auto; line-height:1.45; }
+  .note { border-left:4px solid var(--blue); background:var(--soft); padding:8px 14px; margin:14px 0; }
+  .warn { border-left:4px solid #bf8700; background:#fff8e5; padding:8px 14px; margin:14px 0; }
+  .pipe { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:14px 0; font-size:13px; }
+  .pipe div { border:1px solid var(--line); background:var(--soft); border-radius:8px; padding:8px 10px; text-align:center; }
+  .pipe div.ours { border-color:var(--blue); background:#eef5ff; }
+  .pipe span { color:var(--muted); }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  ol.refs li { margin-bottom:4px; font-size:14px; }
+  @media (max-width: 860px) { nav { position:static; width:auto; border-right:none; border-bottom:1px solid var(--line); } main { margin-left:0; padding:20px; } .two { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<nav>
+  <div class="brand">Garment Canonicalization<br><span style="font-weight:400;color:#59636e">CS 566 · Fall 2026</span></div>
+  <a href="#overview">Overview</a>
+  <a href="#motivation">1. Motivation</a>
+  <a href="#background">2. Background</a>
+  <a href="#approach">3. Approach</a>
+  <a class="sub" href="#data">3.1 Synthetic data</a>
+  <a class="sub" href="#model">3.2 Model</a>
+  <a class="sub" href="#training">3.3 Training recipe</a>
+  <a href="#leak">4. Main problem: the noise leak</a>
+  <a class="sub" href="#symptom">4.1 Symptom</a>
+  <a class="sub" href="#diagnosis">4.2 Diagnosis</a>
+  <a class="sub" href="#fix">4.3 Fix</a>
+  <a class="sub" href="#overshoot">4.4 Overshoot</a>
+  <a href="#results">5. Results</a>
+  <a class="sub" href="#res-synthetic">5.1 Synthetic test set</a>
+  <a class="sub" href="#res-tryon">5.2 Downstream try-on</a>
+  <a class="sub" href="#res-real">5.3 Real photos</a>
+  <a href="#demo">6. Demo</a>
+  <a href="#discussion">7. Discussion</a>
+  <a class="sub" href="#findings">7.1 Interesting findings</a>
+  <a class="sub" href="#problems">7.2 Problems encountered</a>
+  <a class="sub" href="#limits">7.3 Limitations</a>
+  <a class="sub" href="#future">7.4 Future work</a>
+  <a href="#implementation">8. Implementation</a>
+  <a href="#refs">References</a>
+</nav>
+
+<main>
+<h1 id="overview">Garment Canonicalization</h1>
+<div style="font-size:19px;color:#59636e;margin-bottom:8px">Turning casual photos of crumpled, folded or hanging clothes into the clean catalog images that virtual try-on needs</div>
+<div class="byline">Siddharth Ghantasala · CS 566 Computer Vision, University of Wisconsin–Madison, Fall 2026</div>
+<div class="links">
+  <a href="https://github.com/siddharthghantasala-cell/Garment-Canonicalization">Code (GitHub)</a>
+  <a href="#demo">Demo</a>
+  <a href="#results">Results</a>
+</div>
+
+<div class="tldr"><b>In one paragraph.</b> Virtual try-on models need a clean, flat, front-facing "catalog" image of a garment. People's own clothes are usually photographed crumpled on a bed, folded or on a hanger. We fine-tuned <b>TryOffDiff</b>, a diffusion model that makes catalog images from photos of <i>people</i>, to do this for garments <i>off</i> the body. We trained it with LoRA on 34,941 synthetic crumpled garments that we generated from VITON-HD. The first fine-tuning made results <i>worse</i> even though the training loss improved. We traced this to a property of Stable Diffusion's noise schedule, where the model learned to read the garment's shape from noise that is not fully noise, and fixed it with <b>pyramid noise</b> and a <b>frozen adapter</b>. The final model beats zero-shot TryOffDiff on every metric on 1,000 synthetic test images. It shows gains of the same size on 90 real phone photos of 30 of our own tops, and canonicalizing a crumpled photo before try-on recovers most of the quality that crumpling costs.</div>
+
+<div class="cards">
+  <div class="card"><div class="big">+2.8% / −3.2%</div><div class="lbl">SSIM / LPIPS vs zero-shot, 1,000 synthetic test images (95% CIs exclude 0)</div></div>
+  <div class="card"><div class="big">−17 to −22%</div><div class="lbl">colour error (L1) on hidden / visible garment parts</div></div>
+  <div class="card"><div class="big">+2.4% / −3.2%</div><div class="lbl">SSIM / LPIPS on 90 real photos: the synthetic gain transfers</div></div>
+  <div class="card"><div class="big">78% vs 63%</div><div class="lbl">try-on quality gap closed (LPIPS), ours vs zero-shot, against the raw crumpled photo</div></div>
+</div>
+
+<h2 id="motivation">1. Motivation</h2>
+<p>Virtual try-on systems such as CatVTON dress a photo of a person in a garment, but they expect the garment as a catalog image: laid flat, front facing, centred on white. That works for online shops, but not for clothes you already own, which you photograph crumpled on a bed, folded in a drawer or on a hanger. Feeding such a photo straight into try-on gives poor results (Section 5.2). <b>Garment canonicalization</b> is the missing step: <i>casual garment photo → catalog image</i>.</p>
+<p>Two things make it hard: (1) parts of the garment are hidden by folds and must be guessed, and (2) <b>there is no public dataset that pairs off-body crumpled or folded garment photos with catalog images</b>. Existing paired sets (DeepFashion consumer-to-shop, DeepFashion2, MV-Fashion) pair <i>worn</i> photos with catalog images, and Flat'n'Fold has crumpled → folded garments but no catalog targets. So we built training data ourselves.</p>
+
+<h2 id="background">2. Background</h2>
+<ul>
+  <li><b>Diffusion models</b> generate an image by starting from random noise and removing noise step by step. A U-Net is trained to predict the noise that was added to a training image; its error is the <i>loss</i>. Stable Diffusion does this on a compressed 4×64×64 "latent" of a 512×512 image (encoded and decoded by a VAE).</li>
+  <li><b>Noise schedule.</b> At timestep <i>t</i> (0 = clean, 999 = most noise) the noisy latent is <code>√ᾱ<sub>t</sub> · image + √(1−ᾱ<sub>t</sub>) · noise</code>. In Stable Diffusion v1, √ᾱ is still 0.091 at <i>t</i> = 950 and 0.068 at <i>t</i> = 999 (Fig. 4), so the "noisiest" training inputs still contain 7–9% of the clean image. This detail turned out to be central (Section 4).</li>
+  <li><b>TryOffDiff</b> [1] ("virtual try-off"): SD v1.4's U-Net, conditioned on a photo of a person through a SigLIP [6] image encoder and a small adapter. It outputs the catalog image of the garment the person wears.</li>
+  <li><b>LoRA</b> [5]: instead of changing a big weight matrix <i>W</i>, learn a small low-rank update so <i>W</i> becomes <i>W</i> + <i>s</i>·<i>BA</i>. <i>s</i> = 0 gives back the original model exactly.</li>
+  <li><b>CatVTON</b> [2]: a try-on model (person + garment image + region mask → person wearing the garment). We use it unchanged, to measure whether our outputs are useful downstream.</li>
+  <li><b>Metrics</b> (each output against the true catalog image): <b>SSIM</b> [11] (structure, higher is better), <b>LPIPS</b> [9] (deep-feature distance, lower is better) and <b>DISTS</b> [10] (structure and texture, tolerant to small shifts, lower is better).</li>
+</ul>
+
+<h2 id="approach">3. Approach</h2>
+<h3 id="data">3.1 Synthetic training data: procedural crumpling</h3>
+<p>We turn each clean VITON-HD [3] catalog image into a fake casual photo with six steps:</p>
+<ol>
+  <li><b>Fold</b> (with probability 0.6): part of the garment, up to 35%, is folded over along a random line. This gives the "folded" state, otherwise "crumpled".</li>
+  <li><b>Thin-plate-spline warp</b> from a 9×9 grid of randomly moved control points.</li>
+  <li><b>Wrinkle shading</b>: 28 random ridges form a height field, which gives surface normals and Lambertian shading.</li>
+  <li><b>Random rotation</b> (±25°), scale (0.65–0.9 of the frame) and shift.</li>
+  <li><b>Composite</b> onto a procedural background (bedding, wood or a solid colour) with a drop shadow.</li>
+  <li><b>Camera degradations</b>: colour and exposure jitter, sensor noise, blur, JPEG compression.</li>
+</ol>
+<p>Every output pixel is sampled from the original image, so prints and logos are preserved exactly and each (input, target) pair is perfectly aligned. The crumpler also records which target pixels are still <b>visible</b> in the input and which are <b>hidden</b>, so the two can be scored separately. Training set: 11,647 VITON-HD training garments × 3 variants = <b>34,941 pairs</b>. Test set: the 2,032 VITON-HD test garments.</p>
+<figure><img src="assets/crumple_demo.png" alt="procedural crumpling examples" loading="lazy"><figcaption>Fig. 1. Procedural crumpling: one clean catalog image, several synthetic casual versions.</figcaption></figure>
+<figure><img src="assets/synthetic_pairs.jpg" alt="synthetic training pairs" loading="lazy"><figcaption>Fig. 2. Synthetic (input, target) pairs from the test set: the first 3 crumpled and first 3 folded garments, chosen by position.</figcaption></figure>
+<figure><img src="assets/visibility_demo.png" alt="visible and hidden regions" loading="lazy"><figcaption>Fig. 3. The visibility mask: target pixels that are visible in the crumpled input vs hidden by folds.</figcaption></figure>
+
+<h3 id="model">3.2 Model</h3>
+<div class="pipe">
+  <div>casual photo</div><span>→</span>
+  <div>SigLIP encoder<br><small>1024 × 768 tokens</small></div><span>→</span>
+  <div>adapter<br><small>→ 77 × 768 (frozen)</small></div><span>→</span>
+  <div class="ours">SD v1.4 U-Net <b>+ our LoRA</b><br><small>20 denoising steps, guidance 2.0</small></div><span>→</span>
+  <div>VAE decoder</div><span>→</span>
+  <div>catalog image<br><small>512 × 512</small></div>
+</div>
+<p>At inference: SigLIP reads the photo, the adapter reshapes its features into the 77×768 shape the U-Net expects from a text prompt, and the U-Net denoises a random latent for 20 Euler [12] steps with classifier-free guidance 2.0. The VAE then decodes the result. <b>We change only the U-Net's attention weights</b>: a rank-16 LoRA on <code>to_q, to_k, to_v, to_out</code>, which is 8.78 M of 868 M parameters (≈1%). The SigLIP encoder, adapter, VAE and sampler are exactly TryOffDiff's.</p>
+
+<h3 id="training">3.3 Final training recipe</h3>
+<table>
+<tr><th>setting</th><th>value</th></tr>
+<tr><td>trainable</td><td>LoRA rank 16 / alpha 16 on U-Net attention; adapter <b>frozen</b></td></tr>
+<tr><td>noise</td><td><b>pyramid noise</b>, discount 0.8, 4 levels (Section 4.3)</td></tr>
+<tr><td>optimizer</td><td>AdamW, lr 5e-5, weight decay 0.01, 100 warm-up updates, fp16</td></tr>
+<tr><td>batch</td><td>4 × gradient accumulation 2 = 8 pairs per update</td></tr>
+<tr><td>condition dropout</td><td>10% (needed for classifier-free guidance)</td></tr>
+<tr><td>length</td><td>stopped at <b>step 500 = 250 updates = 2,000 pairs</b> (Section 4.4)</td></tr>
+<tr><td>hardware</td><td>one NVIDIA T4 (16 GB) on Google Colab</td></tr>
+</table>
+
+<h2 id="leak">4. The main problem we hit: a noise-schedule leak</h2>
+<h3 id="symptom">4.1 Symptom: better loss, worse images</h3>
+<p>Our first fine-tuning used ordinary Gaussian noise and also trained the adapter. Its training loss went down steadily, but its images got much <i>worse</i> than the untouched model's. A lower learning rate only delayed the collapse (Fig. 5).</p>
+<figure><img src="assets/failure_and_fix.png" alt="LPIPS of each run"><figcaption>Fig. 5. LPIPS on the first 20 synthetic test images for each run. Red: the original recipe. Blue: the fixed recipe at steps 500, 750 and 1000.</figcaption></figure>
+
+<h3 id="diagnosis">4.2 Diagnosis</h3>
+<p>We first ruled out the usual suspects: a learning-rate or resume bug, guidance settings, a train/sample scheduler mismatch, the noise formula, VAE scaling, SigLIP normalisation and overfitting (train loss ≈ held-out loss). The held-out loss even improved at <i>every</i> noise level. So training and sampling had to differ in some way.</p>
+<p>The difference is in Fig. 4. Stable Diffusion v1's schedule never reaches pure noise, so <b>during training even the noisiest input still contains a faint copy of the target</b>. A garment on a white background is a strong low-frequency pattern, and its silhouette can be read from that copy (Fig. 6, blurred Gaussian column). Sampling, though, starts from pure noise, where the copy does not exist. A model that learns "take the shape from the noisy input, the colours from the condition" gets a lower loss but cannot produce the right shape at sampling time.</p>
+<div class="two">
+<figure><img src="assets/noise_schedule.png" alt="noise schedule"><figcaption>Fig. 4. Signal kept at each timestep in SD v1's schedule.</figcaption></figure>
+<figure><img src="assets/leak_illustration.jpg" alt="leak illustration"><figcaption>Fig. 6. Illustration in pixel space (the real leak is in the latent). At <i>t</i> = 950 the image looks like pure noise, but blurring it reveals the garment's silhouette under Gaussian noise. Under pyramid noise the silhouette disappears.</figcaption></figure>
+</div>
+<p><b>The test that confirmed it (the "donor test").</b> We built the noisy input from <i>another</i> garment's target (a "donor") and kept the right garment's photo as the condition. The plainly fine-tuned model then reproduced the <b>donor's</b> shape: at <i>t</i> = 800 its error against the donor was 0.196 and against the right garment 0.686, where zero-shot gave 0.460 and 0.653. Started from pure noise, as in real sampling, it was far worse than zero-shot (0.661 vs 0.423 at <i>t</i> = 950). In short, it had learned a shortcut that only exists during training.</p>
+<figure><img src="assets/donor_test_old.jpg" alt="donor test grid" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 7. Donor test for the plainly fine-tuned model. Columns: input; sampled from pure noise; sampled from the right target's noisy latent; sampled from a donor's noisy latent; the donor; the right target.</figcaption></figure>
+
+<h3 id="fix">4.3 Fix: pyramid noise + frozen adapter</h3>
+<ul>
+  <li><b>Pyramid (multi-resolution) noise</b> [13]: training noise = Gaussian noise + upsampled coarse noise at 1/2, 1/4, 1/8 and 1/16 resolution (weights 0.8, 0.64, 0.51, 0.41), rescaled to unit variance. Its strong low-frequency part hides exactly the coarse silhouette (Fig. 6, right), so the model must take the shape from the condition.</li>
+  <li><b>Frozen adapter</b>: only the U-Net LoRA trains, so the pretrained condition pathway cannot drift (in the failed run it had drifted by up to 21%).</li>
+</ul>
+<p>After the fix, the donor test is back at zero-shot behaviour: condition use 1.83 vs zero-shot 1.82, and the pure-noise error 0.409 is <i>lower</i> than zero-shot's 0.423. The fixed model beats zero-shot at step 500 (Fig. 5).</p>
+<div class="note">The principled fix would be a schedule that really ends in pure noise ("zero terminal SNR" with v-prediction [8]). That needs retraining with a different prediction target, so we used pyramid noise as a cheap fix that our tests showed is enough.</div>
+
+<h3 id="overshoot">4.4 Why we stop at step 500: overshoot</h3>
+<p>With the fix, quality peaks around step 500 and then declines. We tested three explanations on 20 held-out images:</p>
+<ol>
+  <li><b>The leak returns.</b> No: the leak gap at <i>t</i> = 950 never exceeds zero-shot's.</li>
+  <li><b>Pyramid training noise vs Gaussian sampling noise.</b> No: the loss under plain noise keeps falling, and sampling from pyramid noise makes every model worse.</li>
+  <li><b>Overshoot.</b> Yes: halving the step-1000 update (LoRA scale 0.5) gives step-500 quality (Fig. 8). The update keeps growing in a direction that helps the loss but not the images.</li>
+</ol>
+<p>We therefore stop at step 500. Since quality peaks after only 2,000 training pairs (6% of the data), more data would not help this recipe.</p>
+<figure><img src="assets/overshoot.png" alt="overshoot"><figcaption>Fig. 8. LPIPS change vs zero-shot at full and half LoRA strength (20 images; consistent with overshoot, not a large-sample proof).</figcaption></figure>
+
+<h2 id="results">5. Results</h2>
+<p>All comparisons are <b>paired</b>: zero-shot TryOffDiff and our step-500 model score the same images with the same seed, and we analyse the per-image difference. We report the mean difference, its 95% bootstrap confidence interval (10,000 resamples), and the number of images on which our model is better. Synthetic test images 0–119 were used for development decisions and are excluded.</p>
+
+<h3 id="res-synthetic">5.1 Synthetic test set (1,000 unseen garments)</h3>
+<table>
+<tr><th>metric</th><th>zero-shot</th><th>ours</th><th>difference</th><th>95% CI</th><th>ours better on</th></tr>
+<tr><td>SSIM ↑</td><td>0.7671</td><td>0.7889</td><td class="good">+0.0218 (+2.8%)</td><td>[+0.0192, +0.0243]</td><td>751 / 1000</td></tr>
+<tr><td>LPIPS ↓</td><td>0.2866</td><td>0.2774</td><td class="good">−0.0092 (−3.2%)</td><td>[−0.0120, −0.0064]</td><td>616 / 1000</td></tr>
+<tr><td>DISTS ↓</td><td>0.2528</td><td>0.2509</td><td class="good">−0.0019 (−0.8%)</td><td>[−0.0033, −0.0005]</td><td>542 / 1000</td></tr>
+<tr><td>L1, visible parts ↓</td><td>0.2104</td><td>0.1645</td><td class="good">−21.8%</td><td>[−0.0526, −0.0394]</td><td>808 / 1000</td></tr>
+<tr><td>L1, hidden parts ↓</td><td>0.2636</td><td>0.2189</td><td class="good">−17.0%</td><td>[−0.0512, −0.0386]</td><td>829 / 1000</td></tr>
+<tr><td>LPIPS, visible ↓</td><td>0.4991</td><td>0.4746</td><td class="good">−0.0246</td><td>[−0.0290, −0.0202]</td><td>660 / 1000</td></tr>
+<tr><td>LPIPS, hidden ↓</td><td>0.4709</td><td>0.4462</td><td class="good">−0.0247</td><td>[−0.0299, −0.0195]</td><td>619 / 1000</td></tr>
+</table>
+<p>Every confidence interval excludes zero. The largest gain is in <b>colour accuracy</b>, including in hidden regions that must be guessed. Gains are larger on folded garments (more hidden area) than on crumpled ones: LPIPS −0.0105 vs −0.0074.</p>
+<div class="two">
+<figure><img src="assets/visible_hidden_l1.png" alt="visible hidden L1"><figcaption>Fig. 9. Colour error on visible and hidden garment parts.</figcaption></figure>
+<figure><img src="assets/effects_synthetic_vs_real.png" alt="effects"><figcaption>Fig. 10. Improvement over zero-shot with 95% CIs, on synthetic and real photos.</figcaption></figure>
+</div>
+<figure><img src="assets/compare4_synthetic.jpg" alt="qualitative synthetic" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 11. Input | true garment | zero-shot | ours (the first 3 folded and first 3 crumpled test garments, by position). Ours fixes sleeve length (row 1), keeps a V-neck and a pattern (row 2) and recovers a lace panel (row 6). Both models fail on the lace-hem top (row 3) and output a plain tee.</figcaption></figure>
+
+<h3 id="res-tryon">5.2 Does it help virtual try-on?</h3>
+<p>For 50 VITON-HD test people we ran CatVTON four times each: with the true catalog image (upper bound), with the crumpled photo (<i>raw</i>, lower bound), with zero-shot's output and with ours (20 CatVTON steps each). <b>Gap closed</b> = (raw − model) / (raw − true), i.e. the share of the quality lost to crumpling that canonicalization wins back.</p>
+<table>
+<tr><th>try-on with…</th><th>LPIPS ↓</th><th>DISTS ↓</th><th>SSIM ↑</th><th>in-mask LPIPS ↓</th><th>in-mask L1 ↓</th></tr>
+<tr><td>raw crumpled photo</td><td>0.2560</td><td>0.1974</td><td>0.8070</td><td>0.5562</td><td>0.1809</td></tr>
+<tr><td>zero-shot catalog image</td><td>0.2109</td><td>0.1574</td><td>0.8208</td><td>0.4796</td><td>0.1468</td></tr>
+<tr><td>our catalog image</td><td><b>0.2006</b></td><td><b>0.1483</b></td><td><b>0.8213</b></td><td><b>0.4620</b></td><td><b>0.1419</b></td></tr>
+</table>
+<ul>
+  <li><b>Canonicalizing first clearly helps.</b> Raw → ours: LPIPS −0.055 [−0.097, −0.016] and DISTS −0.049 [−0.093, −0.008], with 38 of 50 people better. Both in-mask metrics are significant too, and so is zero-shot vs raw.</li>
+  <li><b>Ours vs zero-shot at the try-on level</b>: same direction (LPIPS −0.010 [−0.035, +0.011]) but <b>not significant with 50 pairs</b>. Detecting a difference this small downstream would take about 1,000 pairs.</li>
+</ul>
+<figure><img src="assets/tryon_gap_closed.png" alt="gap closed"><figcaption>Fig. 12. Share of the try-on quality gap closed (1 = as good as using the true catalog image).</figcaption></figure>
+<figure><img src="assets/tryon_grid.jpg" alt="try-on examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 13. Try-on examples (the first test pairs, by position): person | crumpled photo | try-on with it | our catalog image | try-on with ours | true catalog image | try-on with it.</figcaption></figure>
+
+<h3 id="res-real">5.3 Real photos of our own clothes</h3>
+<p>To test the gap between synthetic and real data we photographed <b>30 of our own tops</b> (10 plain, 10 with logos, 10 with prints), each in four states: <b>flat</b> (laid out, shot from above: the ground truth), <b>crumpled</b>, <b>folded</b> and <b>hanging</b>. That gives 120 photos and 90 test inputs.</p>
+<p><b>Ground truth.</b> A phone photo has a background and arbitrary framing, while the model outputs a centred garment on white. We therefore cut the garment out of the flat photo with <b>Segment Anything (SAM)</b> [7] (box prompt) and placed it on white at a fixed scale. Model outputs are re-framed by the same rule, so both sides of every comparison are framed identically.</p>
+<figure><img src="assets/real_grid.jpg" alt="real photo examples" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 14. Real photos: the first 3 tops of each category by position, with states cycling crumpled / folded / hanging. Columns: real photo | ground truth | zero-shot | ours.</figcaption></figure>
+<table>
+<tr><th>subset (n)</th><th>SSIM ↑ diff [95% CI]</th><th>LPIPS ↓ diff [95% CI]</th><th>DISTS ↓ diff [95% CI]</th></tr>
+<tr><td><b>all (90)</b></td><td class="good">+0.0187 [+0.0107, +0.0282]</td><td class="good">−0.0122 [−0.0224, −0.0039]</td><td class="good">−0.0053 [−0.0104, −0.0006]</td></tr>
+<tr><td>crumpled (30)</td><td class="good">+0.0218 [+0.0087, +0.0380]</td><td class="ns">−0.0131 [−0.0332, +0.0038]</td><td class="ns">−0.0064 [−0.0178, +0.0038]</td></tr>
+<tr><td>folded (30)</td><td class="good">+0.0100 [+0.0016, +0.0218]</td><td class="ns">−0.0045 [−0.0119, +0.0012]</td><td class="ns">−0.0010 [−0.0065, +0.0041]</td></tr>
+<tr><td>hanging (30)</td><td class="good">+0.0244 [+0.0077, +0.0446]</td><td class="good">−0.0192 [−0.0414, −0.0029]</td><td class="good">−0.0084 [−0.0179, −0.0009]</td></tr>
+</table>
+<p>Zero-shot means on real photos: SSIM 0.7715, LPIPS 0.3784, DISTS 0.2979. Ours: 0.7903, 0.3662, 0.2927. Green = 95% CI excludes zero.</p>
+<figure><img src="assets/real_by_state.png" alt="real by state"><figcaption>Fig. 15. Real photos by state.</figcaption></figure>
+<figure><img src="assets/real_gt_preview_small.jpg" alt="ground-truth cutouts" loading="lazy" onerror="this.parentElement.style.display='none'"><figcaption>Fig. 16. Ground-truth check: each flat photo with its SAM outline (left) and the framed ground truth used for scoring (right).</figcaption></figure>
+
+<h2 id="demo">6. Demo</h2>
+<p>An interactive web demo (<code>scripts/12_demo.py</code>, built with Gradio) does the whole pipeline:</p>
+<ol>
+  <li><b>Canonicalize</b>: upload a photo of a garment, or click one of our real photos. The page shows zero-shot TryOffDiff and our model side by side with the same seed. Only one network is loaded: zero-shot is the same network at LoRA scale 0, which is exact because the adapter was frozen.</li>
+  <li><b>Try on</b>: pick a person from the VITON-HD test set. CatVTON dresses them in our catalog image and, for comparison, in the raw photo.</li>
+</ol>
+<figure><video src="assets/demo.mp4" controls preload="metadata" onerror="this.parentElement.style.display='none'"></video><figcaption>Video. Recording of the demo running on a Colab T4.</figcaption></figure>
+<p>Run it yourself on Google Colab (GPU runtime; it prints a public <code>gradio.live</code> link):</p>
+<pre>pip install -e ".[gpu,demo]"
+GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://huggingface.co/spaces/zhengchong/CatVTON third_party/CatVTON
+python scripts/12_demo.py --ckpt runs/pyr_frozen_lr5e5/step_500.pt --viton VITON-HD --real data/real --share</pre>
+
+<h2 id="discussion">7. Discussion</h2>
+<h3 id="findings">7.1 Interesting findings</h3>
+<ul>
+  <li><b>A lower training loss can mean a worse generator.</b> The original fine-tuning improved the denoising loss at every noise level while its images collapsed. The donor test turned a vague "it's broken" into one specific, fixable cause: shape read from the leaked copy of the target.</li>
+  <li><b>The gain transfers from synthetic to real photos at about the same relative size</b>: SSIM +2.4% (real) vs +2.8% (synthetic), and LPIPS −3.2% on both.</li>
+  <li><b>Hanging improved most on real photos, although hanging never appears in the training data</b> (the procedural crumpler only makes crumpled and folded garments). Our hypothesis: a hanging photo shows the whole garment, so it mainly needs the colour, background and framing normalisation the model learned.</li>
+  <li><b>Folded improved least on real photos, the opposite of the synthetic set.</b> Real folds hide whole regions in ways our 2D fold-over does not imitate.</li>
+  <li><b>Averages and win counts can disagree.</b> On real photos our model wins on only 45 of 90 images for LPIPS, yet the mean improvement is significant: large gains on some photos, near-ties on the rest.</li>
+  <li><b>Canonicalization matters more downstream than which canonicalizer you use.</b> Either model recovers most of the try-on quality lost to crumpling, while the difference between the two is too small to detect with 50 pairs.</li>
+</ul>
+
+<h3 id="problems">7.2 Problems encountered (and what we did)</h3>
+<table>
+<tr><th>problem</th><th>what we did</th></tr>
+<tr><td>Fine-tuning made images worse while the loss improved</td><td>Diagnostic tests (loss per timestep, weight drift, donor test) found the noise leak. Fixed with pyramid noise and a frozen adapter (Section 4).</td></tr>
+<tr><td>Quality fell again after step 500</td><td>Tested three hypotheses; overshoot confirmed by LoRA scaling. Stopped at step 500.</td></tr>
+<tr><td>Only a T4 GPU was available (Colab)</td><td>LoRA, fp16, small batches with gradient accumulation; 20 CatVTON steps instead of 50 (2.56 s per step); 1,000-image and 50-pair evaluations instead of the full sets.</td></tr>
+<tr><td>CatVTON's GitHub repository became private</td><td>Used the authors' Hugging Face Space copy of the code (same model files).</td></tr>
+<tr><td>CatVTON's safety filter occasionally returns black images</td><td>Pairs with a black image in any condition are dropped from scoring, for every model alike.</td></tr>
+<tr><td>Real ground truth: colour-based cutout failed on grey-on-grey shirts and plaids</td><td>Switched to SAM, keeping the colour method as a fallback.</td></tr>
+<tr><td>One top's SAM mask spilled into a dark sheet</td><td>A "remove sheet-coloured pixels" step fixed it but cut holes in striped and printed shirts when applied to all tops, so it is applied to that one top only (<code>GC_TRIM_CUTOUT</code>).</td></tr>
+<tr><td>Google Drive renamed re-uploaded photos <code>name (1).jpg</code>, so tops were silently skipped</td><td>Found through the collection script's counts; renamed the files.</td></tr>
+</table>
+
+<h3 id="limits">7.3 Limitations</h3>
+<ul>
+  <li><b>No ablation</b>: pyramid noise and the frozen adapter were introduced together, so their separate contributions are unknown.</li>
+  <li>Hyperparameters were not searched: LoRA rank, pyramid discount, guidance, number of steps, and stopping only at 250-step checkpoints.</li>
+  <li><b>Small try-on study</b> (50 pairs, 20 CatVTON steps): our edge over zero-shot is not significant there.</li>
+  <li>The synthetic evaluation uses 1,000 of 2,032 test garments, with a single sampling seed.</li>
+  <li><b>Real set</b>: 30 tops from one wardrobe, one phone, varying white balance. The ground truth is a flat phone photo, not a studio catalog image. One cutout was special-cased.</li>
+  <li>The real-photo confidence intervals resample photos, but each top contributes three photos, so they are somewhat optimistic. A garment-level bootstrap is the stricter test.</li>
+  <li>Procedural crumpling is 2D (folds are reflections, wrinkles are shading), with no hanging state. Fine prints are approximated rather than reproduced, and some garment types collapse to a plain tee.</li>
+  <li>Results are measured with metrics only; we ran no human rating.</li>
+</ul>
+
+<h3 id="future">7.4 Future work</h3>
+<ul>
+  <li>A zero-terminal-SNR noise schedule with v-prediction [8]: removes the leak at the source.</li>
+  <li>Realistic training inputs for hanging and folded garments (3D cloth simulation or image-editing models), plus a small real fine-tuning set.</li>
+  <li>Ablations of pyramid noise vs frozen adapter; a try-on study with about 1,000 pairs; a human preference study.</li>
+</ul>
+
+<h2 id="implementation">8. Implementation</h2>
+<p>Everything is in the <a href="https://github.com/siddharthghantasala-cell/Garment-Canonicalization">GitHub repository</a> (Python, PyTorch, diffusers, PEFT). Numbered scripts follow the pipeline:</p>
+<table>
+<tr><th>script</th><th>purpose</th></tr>
+<tr><td><code>02_make_synthetic.py</code></td><td>procedural crumpling of VITON-HD into (input, target, visibility) pairs (CPU)</td></tr>
+<tr><td><code>03_finetune.py</code></td><td>LoRA fine-tuning, resumable (config <code>configs/finetune_lora.yaml</code>)</td></tr>
+<tr><td><code>04_eval.py canon | tryon | score</code></td><td>canonicalization metrics (synthetic and real), CatVTON try-on, scoring</td></tr>
+<tr><td><code>05_prep_real.py</code>, <code>11_collect_real.py</code></td><td>real-photo collection, SAM cutout, ground-truth preview</td></tr>
+<tr><td><code>06_diagnose_finetune.py</code>, <code>07_shape_source_test.py</code>, <code>10_late_drift_test.py</code></td><td>diagnostics: loss per timestep, donor test, overshoot test</td></tr>
+<tr><td><code>09_paired_stats.py</code></td><td>paired bootstrap CIs, win counts, sign test</td></tr>
+<tr><td><code>12_demo.py</code>, <code>13_web_figures.py</code></td><td>web demo; figures on this page</td></tr>
+</table>
+<pre># final model (on a T4: about 0.4 steps per second)
+python scripts/03_finetune.py configs/finetune_lora.yaml data_roots='[data/synthetic/procedural_train]' \
+    max_steps=1000 batch_size=4 grad_accum=2 lr=5.0e-5 adapter_lr_mult=0 pyramid_discount=0.8 \
+    grad_checkpointing=false save_every=250 keep_every=500        # use step_500.pt
+# evaluate zero-shot vs ours, then compare per image
+python scripts/04_eval.py canon --test data/synthetic/procedural_test --real data/real --out outputs/zs
+python scripts/04_eval.py canon --ckpt runs/.../step_500.pt --test data/synthetic/procedural_test --real data/real --out outputs/s500
+python scripts/09_paired_stats.py outputs/zs/per_image.jsonl outputs/s500/per_image.jsonl --skip-first 120</pre>
+<p class="warn">Licences: TryOffDiff code is SSPL and CatVTON is CC BY-NC-SA 4.0 (non-commercial). Both are fine for a course project; a commercial product would need other base models or permission.</p>
+
+<h2 id="refs">References</h2>
+<ol class="refs">
+  <li>R. Velioglu, P. Bevandic, R. Chan, B. Hammer. <i>TryOffDiff: Virtual-Try-Off via High-Fidelity Garment Reconstruction using Diffusion Models.</i> <a href="https://arxiv.org/abs/2411.18350">arXiv:2411.18350</a>, 2024.</li>
+  <li>Z. Chong et al. <i>CatVTON: Concatenation Is All You Need for Virtual Try-On with Diffusion Models.</i> <a href="https://arxiv.org/abs/2407.15886">arXiv:2407.15886</a>, 2024.</li>
+  <li>S. Choi, S. Park, M. Lee, J. Choo. <i>VITON-HD: High-Resolution Virtual Try-On via Misalignment-Aware Normalization.</i> CVPR 2021. <a href="https://arxiv.org/abs/2103.16874">arXiv:2103.16874</a>.</li>
+  <li>R. Rombach et al. <i>High-Resolution Image Synthesis with Latent Diffusion Models.</i> CVPR 2022. <a href="https://arxiv.org/abs/2112.10752">arXiv:2112.10752</a>.</li>
+  <li>E. Hu et al. <i>LoRA: Low-Rank Adaptation of Large Language Models.</i> ICLR 2022. <a href="https://arxiv.org/abs/2106.09685">arXiv:2106.09685</a>.</li>
+  <li>X. Zhai et al. <i>Sigmoid Loss for Language Image Pre-Training (SigLIP).</i> ICCV 2023. <a href="https://arxiv.org/abs/2303.15343">arXiv:2303.15343</a>.</li>
+  <li>A. Kirillov et al. <i>Segment Anything.</i> ICCV 2023. <a href="https://arxiv.org/abs/2304.02643">arXiv:2304.02643</a>.</li>
+  <li>S. Lin, B. Liu, J. Li, X. Yang. <i>Common Diffusion Noise Schedules and Sample Steps Are Flawed.</i> WACV 2024. <a href="https://arxiv.org/abs/2305.08891">arXiv:2305.08891</a>.</li>
+  <li>R. Zhang et al. <i>The Unreasonable Effectiveness of Deep Features as a Perceptual Metric (LPIPS).</i> CVPR 2018. <a href="https://arxiv.org/abs/1801.03924">arXiv:1801.03924</a>.</li>
+  <li>K. Ding, K. Ma, S. Wang, E. Simoncelli. <i>Image Quality Assessment: Unifying Structure and Texture Similarity (DISTS).</i> TPAMI 2020. <a href="https://arxiv.org/abs/2004.07728">arXiv:2004.07728</a>.</li>
+  <li>Z. Wang, A. Bovik, H. Sheikh, E. Simoncelli. <i>Image Quality Assessment: From Error Visibility to Structural Similarity (SSIM).</i> IEEE TIP, 2004.</li>
+  <li>T. Karras, M. Aittala, T. Aila, S. Laine. <i>Elucidating the Design Space of Diffusion-Based Generative Models.</i> NeurIPS 2022. <a href="https://arxiv.org/abs/2206.00364">arXiv:2206.00364</a>.</li>
+  <li>J. Whitaker. <i>Multi-Resolution Noise for Diffusion Model Training</i> (pyramid noise), 2023. Related: N. Guttenberg, <i>Diffusion with Offset Noise</i>, 2023.</li>
+</ol>
+<p style="color:#59636e;font-size:13px;margin-top:30px">Datasets and models: VITON-HD, TryOffDiff weights (<code>rizavelioglu/tryoffdiff</code>), CatVTON (<code>zhengchong/CatVTON</code>), Stable Diffusion v1.4, SigLIP, SAM. Real photos are of the author's own clothes.</p>
+</main>
+</body>
+</html>

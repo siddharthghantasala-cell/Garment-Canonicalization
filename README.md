@@ -1,5 +1,7 @@
 # garment-canon
 
+**Project page:** https://siddharthghantasala-cell.github.io/Garment-Canonicalization/ (results, figures, demo)
+
 **Garment canonicalization:** turn a casual photo of a garment that isn't being worn (crumpled,
 folded, hanging) into the clean catalog-style image that virtual try-on models expect.
 CS 566 course project, fall 2026.
